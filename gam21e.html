@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>부동산 타이쿤 9.0</title>
+    <style>
+        body { font-family: 'Pretendard', sans-serif; background: #f0f2f5; padding: 20px; }
+        .container { max-width: 900px; margin: auto; }
+        .status-box { background: #333; color: white; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .card { background: white; padding: 15px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 10px; }
+        .up { color: green; font-weight: bold; }
+        .down { color: red; font-weight: bold; }
+        .news-box { font-size: 0.85em; color: #555; font-style: italic; display: block; margin-top: 5px; }
+        .btn { cursor: pointer; padding: 8px; border: none; border-radius: 5px; margin-top: 5px; width: 100%; }
+        .loan-btn { background: #d9534f; color: white; }
+        .interest-rate { color: #ffeb3b; font-weight: bold; } /* 노란색 강조 스타일 추가 */
+        
+        #modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 100; }
+        #modal-content { background: white; width: 400px; margin: 100px auto; padding: 20px; border-radius: 10px; text-align: center; }
+        .modal-item { text-align: left; margin: 10px 0; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="modal-overlay">
+    <div id="modal-content">
+        <h2 id="modal-title">턴 결과 보고서</h2>
+        <div id="report-body"></div>
+        <button id="modal-btn" onclick="closeModal()" class="btn" style="background:#007bff; color:white; font-size: 1.1em; margin-top: 20px;">확인</button>
+    </div>
+</div>
+
+<div class="container">
+    <h1>🏠 부동산 타이쿤 9.0</h1>
+    <div class="status-box">
+        <h2>총 자산: <span id="totalAsset">0</span>$ (목표: 100,000$)</h2>
+        <p>현금: <span id="money">50000</span>$ | 대출금: <span id="loan">0</span>$</p>
+        <p>턴: <span id="turn">1</span> / 15 | 
+           대출 이자율: <span class="interest-rate">10%</span> 
+           <button onclick="takeLoan()" class="loan-btn" style="margin-left: 10px;">대출 받기 (+10,000$)</button>
+        </p>
+    </div>
+
+    <div class="grid">
+        <div>
+            <h3>🏢 시장 매물</h3>
+            <div id="shop"></div>
+        </div>
+        <div>
+            <h3>💰 내 자산</h3>
+            <div id="inventory"></div>
+        </div>
+    </div>
+    
+    <button id="end-turn-btn" onclick="endTurn()" style="width: 100%; padding: 20px; font-size: 1.2em; background: #28a745; color: white; border: none; margin-top: 20px;">턴 종료 (정산하기)</button>
+</div>
+
+<script>
+    let money = 50000;
+    let loan = 0;
+    let turn = 1;
+    let myProperties = [];
+    let gameEnded = false;
+    const MAX_TURNS = 15;
+    const TARGET_ASSET = 100000;
+    
+    let shopProperties = [
+        { id: 1, name: '강남 오피스텔', type: 'Apartment', price: 20000, lastPrice: 20000, income: 600, news: '대기 중' },
+        { id: 2, name: '서초 빌라', type: 'Apartment', price: 15000, lastPrice: 15000, income: 450, news: '대기 중' },
+        { id: 3, name: '마포 상가', type: 'Commercial', price: 12000, lastPrice: 12000, income: 900, news: '대기 중' },
+        { id: 4, name: '영등포 아파트', type: 'Apartment', price: 18000, lastPrice: 18000, income: 700, news: '대기 중' },
+        { id: 5, name: '성동 공장', type: 'Factory', price: 25000, lastPrice: 25000, income: 1500, news: '대기 중' },
+        { id: 6, name: '홍대 상가', type: 'Commercial', price: 22000, lastPrice: 22000, income: 1200, news: '대기 중' }
+    ];
+
+    const eventPool = [
+        { name: '학군 배정 선정', type: 'Apartment', multiplier: 1.25 },
+        { name: '누수 사고 발생', type: 'Apartment', multiplier: 0.8 },
+        { name: '스타벅스 입점', type: 'Commercial', multiplier: 1.4 },
+        { name: '상권 침체', type: 'Commercial', multiplier: 0.7 },
+        { name: '보조금 기업 선정', type: 'Factory', multiplier: 1.5 },
+        { name: '환경 규제 과태료', type: 'Factory', multiplier: 0.7 },
+        { name: '기준금리 인상', type: 'Global', multiplier: 0.9 },
+        { name: '규제 완화 정책', type: 'Global', multiplier: 1.15 }
+    ];
+
+    function updateDisplay() {
+        let propertyValues = myProperties.reduce((sum, p) => sum + p.currentPrice, 0);
+        document.getElementById('totalAsset').innerText = (money + propertyValues - loan).toLocaleString();
+        document.getElementById('money').innerText = money.toLocaleString();
+        document.getElementById('loan').innerText = loan.toLocaleString();
+        document.getElementById('turn').innerText = turn;
+
+        document.getElementById('shop').innerHTML = shopProperties.map(p => {
+            let diff = p.price - p.lastPrice;
+            let diffStr = diff !== 0 ? `<span class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : ''}${diff}</span>` : '0';
+            return `<div class="card">${p.name} (월세:${p.income}$)<br>가격: ${p.price}$ (${diffStr})<br><span class="news-box">최근 이슈: ${p.news}</span><button class="btn" onclick="buy(${p.id})">매수</button></div>`;
+        }).join('');
+
+        document.getElementById('inventory').innerHTML = myProperties.map((p, index) => {
+            let profit = p.currentPrice - p.purchasePrice;
+            let profitStr = profit >= 0 ? `<span class="up">+${profit}</span>` : `<span class="down">${profit}</span>`;
+            return `<div class="card">${p.name}<br>구매가: ${p.purchasePrice}$ | <b>현재가: ${p.currentPrice}$</b> (${profitStr})<br><button class="btn" style="background:#ffc107" onclick="sell(${index})">매도</button></div>`;
+        }).join('') || '보유한 부동산이 없습니다.';
+    }
+
+    function showModal(title, content) {
+        document.getElementById('modal-title').innerText = title;
+        document.getElementById('report-body').innerHTML = content;
+        document
